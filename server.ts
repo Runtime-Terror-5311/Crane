@@ -57,6 +57,8 @@ let craneStatsMemory: Record<string, CraneStats> = {};
 
 // Keep track of seen telemetry IDs to prevent double processing when syncing MongoDB changes in real-time
 const seenTelemetryIds = new Set<string>();
+// The first sync only notes which records already exist, so they aren't counted again after a restart
+let isSyncPrimed = false;
 
 // Keep track of connected WS clients
 const clients = new Set<WebSocket>();
@@ -406,6 +408,11 @@ async function syncDatabaseChanges() {
           seenTelemetryIds.delete(iterator.next().value);
         }
       }
+    }
+
+    if (!isSyncPrimed) {
+      isSyncPrimed = true;
+      return;
     }
 
     // Process from oldest to newest of the new documents
@@ -930,7 +937,10 @@ async function startApp() {
   server.listen(PORT, "0.0.0.0", async () => {
     console.log(`Server running at http://0.0.0.0:${PORT} with WebSocket Server active.`);
     
-    // Dynamic auto-seeding if database/memory storage is completely empty
+    // Demo data is only for running without a database: never write it into a real one
+    if (mongoUri) return;
+
+    // Dynamic auto-seeding if memory storage is completely empty
     try {
       const existing = await getTelemetry(undefined, 1);
       if (!existing || existing.length === 0) {
