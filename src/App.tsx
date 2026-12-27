@@ -215,28 +215,8 @@ export default function App() {
     fetchConfig();
     fetchStats();
 
-    // Determine the initial selected date on load
-    const initTelemetry = async () => {
-      try {
-        setLoading(true);
-        const data = await fetchJsonWithRetry("/api/crane", {}, 5, 1000);
-        if (data && data.length > 0) {
-          const latestDate = getISTDateString(new Date(data[0].timestamp));
-if (!userSelectedDateRef.current) {
-  setSelectedDate(latestDate);
-}
-        } else {
-          await fetchLogs(false, selectedDate);
-        }
-      } catch (err) {
-        console.warn("Initial telemetry load failed after retries, falling back to today", err);
-        await fetchLogs(false, selectedDate);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    initTelemetry();
+    // Load the selected date (today, IST, when the dashboard is opened)
+    fetchLogs(false, selectedDate);
 
     let ws: WebSocket | null = null;
     let sse: EventSource | null = null;
@@ -251,7 +231,10 @@ if (!userSelectedDateRef.current) {
       switch (message.type) {
         case "INITIAL_HISTORY":
           if (message.history && message.history.length > 0) {
-            setTelemetry((prev) => prev.length === 0 ? message.history : prev);
+            const history = message.history.filter((t: CraneTelemetry) =>
+              getISTDateString(new Date(t.timestamp)) === selectedDateRef.current
+            );
+            setTelemetry((prev) => prev.length === 0 ? history : prev);
           }
           break;
         case "INITIAL_STATS":
@@ -261,13 +244,6 @@ if (!userSelectedDateRef.current) {
           break;
         case "TELEMETRY_UPDATE": {
           const newTelemetry = message.data;
-          const packetDateStr = getISTDateString(new Date(newTelemetry.timestamp));
-          const currentSelectedDate = selectedDateRef.current;
-
-          // Auto-switch to the incoming packet's date so it immediately shows on the dashboard
-          if (!userSelectedDateRef.current && currentSelectedDate && packetDateStr !== currentSelectedDate) {
-  setSelectedDate(packetDateStr);
-}
 
           // Trigger a beautiful visual flash effect on the first three cells of this row
           const uniqueId = `${newTelemetry.craneId}-${newTelemetry.timestamp}`;
@@ -477,14 +453,12 @@ if (!userSelectedDateRef.current) {
       const intervalMs = wsConnected ? 6000 : 3000;
       pollTimer = setInterval(async () => {
         try {
-          // 1. Check if there's any newer telemetry in the database first (e.g. uploaded via REST or LoRa)
-          const latestData = await fetchJsonWithRetry("/api/crane?limit=1", {}, 1, 300);
-          if (latestData && latestData.length > 0) {
-            const latestDateInDb = getISTDateString(new Date(latestData[0].timestamp));
-            if (!userSelectedDateRef.current && latestDateInDb > selectedDate) {
-  setSelectedDate(latestDateInDb);
-  return;
-}
+          // 1. If the dashboard is left open past midnight, move on to the new day
+          //    (unless a date was picked from the calendar)
+          const today = getISTDateString(new Date());
+          if (!userSelectedDateRef.current && today !== selectedDate) {
+            setSelectedDate(today);
+            return;
           }
           
           // 2. Standard polling updates for the currently selected date
