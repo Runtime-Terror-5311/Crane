@@ -97,6 +97,27 @@ const getISTHour = (dateObj: Date) => {
   }
 };
 
+// Fits a whole day of packets into one chart: each point covers a group of packets and
+// keeps the group's highest values, so short peaks (such as overloads) stay visible
+const condenseForChart = (logs: CraneTelemetry[], maxPoints = 300): CraneTelemetry[] => {
+  const sorted = [...logs].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  const size = Math.max(1, Math.ceil(sorted.length / maxPoints));
+  const points: CraneTelemetry[] = [];
+  for (let i = 0; i < sorted.length; i += size) {
+    const group = sorted.slice(i, i + size);
+    const highest = (key: "mainWeight" | "auxWeight" | "lt" | "ct") =>
+      Math.max(...group.map(t => Number(t[key] ?? 0)));
+    points.push({
+      ...group[0],
+      mainWeight: highest("mainWeight"),
+      auxWeight: highest("auxWeight"),
+      lt: highest("lt"),
+      ct: highest("ct")
+    });
+  }
+  return points;
+};
+
 const getCraneLimits = (craneId: string) => {
   return { mainLimit: 63000, auxLimit: 10000 };
 };
@@ -1535,7 +1556,7 @@ export default function App() {
                       Hoist Lifting Weight Profile & Thresholds
                     </h3>
                     <p className="text-[10px] text-slate-400 mt-1">
-                      Rolling real-time plot of hoist weights with safety thresholds (Main: 63,000 kg / Aux: 10,000 kg).
+                      Highest hoist weights across the selected date, with safety thresholds (Main: 63,000 kg / Aux: 10,000 kg).
                     </p>
                   </div>
                   {telemetry.some(t => {
@@ -1552,9 +1573,7 @@ export default function App() {
                   {telemetry.length > 0 ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart 
-                        data={[...filteredTelemetry]
-                          .slice(0, 40)
-                          .reverse()
+                        data={condenseForChart(filteredTelemetry)
                           .map(t => {
                             const { mainLimit, auxLimit } = getCraneLimits(t.craneId);
                             return {
@@ -1592,8 +1611,8 @@ export default function App() {
                           }}
                         />
                         <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '10px', fontFamily: 'monospace' }} />
-                        <Line type="monotone" dataKey="mhw" name="Main Hoist Weight" stroke="#10b981" strokeWidth={2} dot={{ r: 2.5 }} activeDot={{ r: 5 }} />
-                        <Line type="monotone" dataKey="ahw" name="Aux Hoist Weight" stroke="#38bdf8" strokeWidth={1} dot={{ r: 1.5 }} />
+                        <Line type="monotone" dataKey="mhw" name="Main Hoist Weight" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 5 }} />
+                        <Line type="monotone" dataKey="ahw" name="Aux Hoist Weight" stroke="#38bdf8" strokeWidth={1} dot={false} />
                         <Line type="monotone" dataKey="mainLimit" name="Main Hoist Safety Limit" stroke="#ef4444" strokeDasharray="5 5" strokeWidth={1.5} dot={false} activeDot={false} />
                         <Line type="monotone" dataKey="auxLimit" name="Aux Hoist Safety Limit" stroke="#f97316" strokeDasharray="3 3" strokeWidth={1.5} dot={false} activeDot={false} />
                       </LineChart>
@@ -1614,7 +1633,7 @@ export default function App() {
                     Travel & Coordinates Trajectory
                   </h3>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Continuous monitoring of Long Travel (LT) and Cross Travel (CT) positions.
+                    Long Travel (LT) and Cross Travel (CT) activity across the selected date.
                   </p>
                 </div>
 
@@ -1622,9 +1641,7 @@ export default function App() {
                   {telemetry.length > 0 ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart 
-                        data={[...filteredTelemetry]
-                          .slice(0, 40)
-                          .reverse()
+                        data={condenseForChart(filteredTelemetry)
                           .map(t => ({
                             time: formatISTTime(t.timestamp),
                             utcTime: new Date(t.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'UTC' }),
