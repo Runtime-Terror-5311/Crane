@@ -15,7 +15,8 @@ import { Server as SocketIOServer } from "socket.io";
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+// Render assigns the port through PORT; everywhere else the app stays on 3000
+const PORT = Number(process.env.RENDER && process.env.PORT) || 3000;
 
 // Wrap express with HTTP server for WebSockets
 const server = http.createServer(app);
